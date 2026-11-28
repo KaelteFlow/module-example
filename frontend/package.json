@@ -11,17 +11,17 @@
     "vite": "^8.3.8"
   },
   "peerDependencies": {
-    "@angular/common": "^22.2.4",
-    "@angular/core": "^22.2.4",
-    "@angular/router": "^22.2.4",
-    "@kaelteflow/frontend-sdk": "workspace:*",
-    "@kaelteflow/shared": "workspace:*",
-    "@angular/elements": "^22.2.6",
+    "@angular/common": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/router": "^22.3.0",
+    "@kaelteflow/frontend-sdk": "1.0.0",
+    "@kaelteflow/shared": "1.0.0",
+    "@angular/elements": "^22.3.0",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "^2.9.7",
-    "@angular/platform-browser": "^22.2.6",
+    "@angular/platform-browser": "^22.3.0",
     "ng-packagr": "^22.2.6",
     "typescript": "^6.0.3"
   },
