@@ -2,14 +2,14 @@
   "name": "@kaelteflow/example-backend-module",
   "version": "1.0.0",
   "description": "Beispiel-Backend-Modul für KaelteFlow",
-  "main": "dist/index.js",
+  "main": "dist/bundle/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc"
+    "build": "tsc && esbuild dist/backend/src/index.js --bundle --platform=node --target=node22 --format=cjs --packages=external --sourcemap --outfile=dist/bundle/index.js"
   },
   "dependencies": {
+    "@kaelteflow/backend-sdk": "1.0.6-rc.4",
     "@kaelteflow/shared": "1.0.0",
-    "@kaelteflow/backend-sdk": "1.0.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
     "mongoose": "^8.0.0",
@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   }
 }

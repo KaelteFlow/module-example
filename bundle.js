@@ -2,7 +2,7 @@
 
 /**
  * Modul-Bundle-Skript für KaelteFlow Module
- * 
+ *
  * Bündelt den kompilierten Build-Output von Backend, packt das Frontend in eine ZIP-Datei (frontend.zip),
  * kopiert die manifest.json und generiert eine JSON-Integritätsdatei (integrity.json) mit SHA-256 Hashes
  * aller enthaltenen Dateien zur Manipulations- und Integritätsprüfung.
@@ -22,8 +22,8 @@ const SRC_DIR = path.join(MODULE_ROOT, 'src');
 
 // Manifest-Pfad (kann in src/ oder im Root liegen)
 const MANIFEST_SRC_PATH = fs.existsSync(path.join(SRC_DIR, 'manifest.json'))
-  ? path.join(SRC_DIR, 'manifest.json')
-  : path.join(MODULE_ROOT, 'manifest.json');
+    ? path.join(SRC_DIR, 'manifest.json')
+    : path.join(MODULE_ROOT, 'manifest.json');
 
 // Modul-ID aus der manifest.json auslesen
 let manifestData = {};
@@ -77,8 +77,8 @@ Optionen:
 
 // Finale Zielausgabe im Ordner der manifest.id (z. B. dist/<manifest.id>)
 const outputDir = path.basename(baseOutputDir) === moduleId
-  ? baseOutputDir
-  : path.join(baseOutputDir, moduleId);
+    ? baseOutputDir
+    : path.join(baseOutputDir, moduleId);
 
 /**
  * Führt das 'build'-Skript aus der package.json des jeweiligen Verzeichnisses aus (z.B. ng-packagr für Frontend, tsc für Backend).
@@ -94,18 +94,10 @@ function runPackageBuild(cwd, label) {
 }
 
 /**
- * Kopiert Verzeichnisinhalte rekursiv.
- */
-function copyDirectoryContents(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  fs.cpSync(src, dest, { recursive: true });
-}
-
-/**
  * Erstellt ein standardkonformes ZIP-Archiv im Speicher (PKZip Format).
  * Benötigt keine externen npm-Abhängigkeiten.
- * 
- * @param {Array<{name: string, data: Buffer}>} files 
+ *
+ * @param {Array<{name: string, data: Buffer}>} files
  * @returns {Buffer}
  */
 function createZipBuffer(files) {
@@ -206,51 +198,61 @@ function collectFilesRecursively(baseDir, currentDir = baseDir) {
 }
 
 /**
- * Kopiert den Build-Output eines Submoduls (Backend).
+ * Kopiert das von esbuild erzeugte Backend-Bundle (dist/bundle/index.js).
+ * Der modul-eigene Shared-Code (../src) ist darin bereits enthalten;
+ * npm-Pakete (mongoose, routing-controllers, @kaelteflow/*) bleiben extern und kommen vom Core.
  */
 function copyBuildOutput(moduleType, sourceDir, targetDir) {
-  const distDir = path.join(sourceDir, 'dist');
-  if (!fs.existsSync(distDir)) {
-    console.warn(`[WARN] Kein 'dist'-Ordner in ${sourceDir} gefunden.`);
-    return false;
+  const bundleDir = path.join(sourceDir, 'dist', 'bundle');
+  const entry = path.join(bundleDir, 'index.js');
+  if (!fs.existsSync(entry)) {
+    console.error(`[ERROR] Kein Bundle unter ${entry} gefunden. Zuerst 'npm run build' im ${moduleType} ausführen (oder bundle.js --build).`);
+    process.exit(1);
   }
 
   fs.mkdirSync(targetDir, { recursive: true });
-
-  const nestedTypeDir = path.join(distDir, moduleType);
-  const nestedSrcDir = path.join(nestedTypeDir, 'src');
-
-  if (fs.existsSync(nestedSrcDir)) {
-    copyDirectoryContents(nestedSrcDir, targetDir);
-    const otherItems = fs.readdirSync(nestedTypeDir).filter(f => f !== 'src');
-    for (const item of otherItems) {
-      const srcItem = path.join(nestedTypeDir, item);
-      const destItem = path.join(targetDir, item);
-      if (fs.statSync(srcItem).isDirectory()) {
-        copyDirectoryContents(srcItem, destItem);
-      } else {
-        fs.copyFileSync(srcItem, destItem);
-      }
-    }
-  } else if (fs.existsSync(nestedTypeDir)) {
-    copyDirectoryContents(nestedTypeDir, targetDir);
-  } else {
-    copyDirectoryContents(distDir, targetDir);
+  for (const file of ['index.js', 'index.js.map']) {
+    const src = path.join(bundleDir, file);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(targetDir, file));
   }
 
   const subPackageJson = path.join(sourceDir, 'package.json');
-  if (fs.existsSync(subPackageJson) && !fs.existsSync(path.join(targetDir, 'package.json'))) {
+  if (fs.existsSync(subPackageJson)) {
     fs.copyFileSync(subPackageJson, path.join(targetDir, 'package.json'));
   }
 
-  console.log(`[OK] ${moduleType.toUpperCase()} Build-Output kopiert nach -> ${targetDir}`);
+  console.log(`[OK] ${moduleType.toUpperCase()} Bundle kopiert nach -> ${targetDir}`);
   return true;
 }
 
 /**
- * Packt den Frontend-Build-Output (ng-packagr) in eine ZIP-Datei (frontend.zip).
+ * Erzeugt das Integritäts-Objekt (Hashes) für eine Liste von Dateien.
+ * Eine evtl. vorhandene Datei mit dem Namen der Integritätsdatei wird ignoriert.
+ *
+ * @param {Array<{name: string, data: Buffer}>} files
  */
-function zipFrontendOutput(sourceDir, targetZipPath) {
+function buildIntegrityData(files, integrityFile, algorithm) {
+  const fileHashes = {};
+  for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (file.name === integrityFile) continue;
+    fileHashes[file.name] = crypto.createHash(algorithm).update(file.data).digest('hex');
+  }
+
+  return {
+    id: moduleId,
+    version: manifestData.version || '1.0.0',
+    algorithm: algorithm,
+    createdAt: new Date().toISOString(),
+    files: fileHashes
+  };
+}
+
+/**
+ * Packt den Frontend-Build-Output (ng-packagr) in eine ZIP-Datei (frontend.zip).
+ * Im Wurzelverzeichnis der ZIP wird zusätzlich eine Integritätsdatei mit den Hashes
+ * aller Frontend-Dateien abgelegt, damit der Client nach dem Entpacken die Übertragung prüfen kann.
+ */
+function zipFrontendOutput(sourceDir, targetZipPath, integrityFile, algorithm) {
   const distDir = path.join(sourceDir, 'dist');
   if (!fs.existsSync(distDir)) {
     console.warn(`[WARN] Kein 'dist'-Ordner in ${sourceDir} gefunden.`);
@@ -264,9 +266,17 @@ function zipFrontendOutput(sourceDir, targetZipPath) {
     return false;
   }
 
+  // Integritätsdatei für den ZIP-Inhalt erzeugen (eine evtl. vorhandene gleichnamige Datei wird ersetzt)
+  filesToZip = filesToZip.filter(file => file.name !== integrityFile);
+  const frontendIntegrity = buildIntegrityData(filesToZip, integrityFile, algorithm);
+  filesToZip.push({
+    name: integrityFile,
+    data: Buffer.from(JSON.stringify(frontendIntegrity, null, 2), 'utf-8')
+  });
+
   const zipBuffer = createZipBuffer(filesToZip);
   fs.writeFileSync(targetZipPath, zipBuffer);
-  console.log(`[OK] FRONTEND ng-packagr Build-Output gezippt (${filesToZip.length} Dateien, ${(zipBuffer.length / 1024).toFixed(1)} KB) -> ${targetZipPath}`);
+  console.log(`[OK] FRONTEND ng-packagr Build-Output gezippt (${filesToZip.length} Dateien inkl. ${integrityFile} mit ${Object.keys(frontendIntegrity.files).length} Hashes, ${(zipBuffer.length / 1024).toFixed(1)} KB) -> ${targetZipPath}`);
   return true;
 }
 
@@ -274,28 +284,12 @@ function zipFrontendOutput(sourceDir, targetZipPath) {
  * Generiert die JSON-Integritätsdatei mit Prüfsummen aller Dateien im Bundle.
  */
 function generateIntegrityManifest(bundleDir, integrityFile, algorithm = 'sha256') {
-  const allFiles = collectFilesRecursively(bundleDir);
-  const fileHashes = {};
-
-  for (const file of allFiles) {
-    // Die Integritätsdatei selbst nicht in die Hash-Berechnung aufnehmen
-    if (file.name === integrityFile) continue;
-
-    const hash = crypto.createHash(algorithm).update(file.data).digest('hex');
-    fileHashes[file.name] = hash;
-  }
-
-  const integrityData = {
-    id: moduleId,
-    version: manifestData.version || '1.0.0',
-    algorithm: algorithm,
-    createdAt: new Date().toISOString(),
-    files: fileHashes
-  };
+  // Die Integritätsdatei selbst wird in buildIntegrityData nicht mitgehasht
+  const integrityData = buildIntegrityData(collectFilesRecursively(bundleDir), integrityFile, algorithm);
 
   const integrityPath = path.join(bundleDir, integrityFile);
   fs.writeFileSync(integrityPath, JSON.stringify(integrityData, null, 2), 'utf-8');
-  console.log(`[OK] Integritätsdatei (${Object.keys(fileHashes).length} Hashes, ${algorithm}) erstellt -> ${integrityPath}`);
+  console.log(`[OK] Integritätsdatei (${Object.keys(integrityData.files).length} Hashes, ${algorithm}) erstellt -> ${integrityPath}`);
   return integrityData;
 }
 
@@ -339,7 +333,7 @@ function createBundle() {
   // 2. Frontend Build-Output als ZIP packen
   const targetFrontendZipPath = path.join(outputDir, 'frontend.zip');
   if (fs.existsSync(FRONTEND_DIR)) {
-    zipFrontendOutput(FRONTEND_DIR, targetFrontendZipPath);
+    zipFrontendOutput(FRONTEND_DIR, targetFrontendZipPath, integrityFileName, hashAlgorithm);
   }
 
   // 3. manifest.json kopieren (im Wurzelverzeichnis des Bundles)
